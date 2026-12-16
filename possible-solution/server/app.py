@@ -1,6 +1,8 @@
 # Create a base Flask server
 
 import pickle
+from functools import lru_cache
+
 from flask import Flask, request, jsonify
 
 app = Flask(__name__)
@@ -20,26 +22,24 @@ def after_request(response):
 model = pickle.load(open('model.pkl', 'rb'))
 
 # Model takes two parameters - day of week and airport id, then returns a prediction of flight delay
+@lru_cache(maxsize=490)
+def predict_delay(day_of_week, airport_id):
+    certainty, delay = model.predict_proba([[day_of_week, airport_id]])[0]
+    return float(certainty), float(delay)
+
+
 @app.route('/predict', methods=['GET'])
 def predict():
     """
     Takes two parameters - day of week and airport id, then returns a prediction of flight delay
     """
-    # Store day_of_week as int
-    day_of_week = int(request.args.get('day_of_week'))
-    airport_id = int(request.args.get('airport_id'))
-    prediction = model.predict_proba([[day_of_week, airport_id]])[0]
-    
-    # Split prediction string by space
-    prediction = str(prediction).split(' ')
+    try:
+        day_of_week = int(request.args['day_of_week'])
+        airport_id = int(request.args['airport_id'])
+    except (KeyError, TypeError, ValueError):
+        return jsonify({'error': 'day_of_week and airport_id are required integers'}), 400
 
-    # store first value from prediction as certainty, and remove the first character
-    certainty = float(prediction[0][2:])
-
-    # store second value from prediction as delay, and remove the last character
-    delay = float(prediction[1][:-1])
-
-    # return prediction as json
+    certainty, delay = predict_delay(day_of_week, airport_id)
     return jsonify({'certainty': certainty, 'delay': delay})
 
 # Create a new route called airports with method of get
